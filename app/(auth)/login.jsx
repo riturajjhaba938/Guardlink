@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View, TextInput, Text, Pressable, ActivityIndicator, StyleSheet } from "react-native";
+import { View, TextInput, Text, Pressable, ActivityIndicator, StyleSheet, useColorScheme } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -7,6 +7,9 @@ import { router } from "expo-router";
 
 export default function Login() {
   const insets = useSafeAreaInsets();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === "dark";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("parent");
@@ -14,6 +17,14 @@ export default function Login() {
   const [error, setError] = useState("");
   
   const { login } = useAuth();
+
+  // Theme-aware colors
+  const bgColor = isDark ? "#121212" : "#fff";
+  const textColor = isDark ? "#fff" : "#000";
+  const placeholderColor = isDark ? "#aaa" : "#888";
+  const inputBg = isDark ? "#1e1e1e" : "#fff";
+  const inputBorder = isDark ? "#444" : "#ccc";
+  const subtleText = isDark ? "#ccc" : "#333";
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -42,40 +53,42 @@ export default function Login() {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]}>
-      <Text style={styles.title}>{role === "child" ? "Child Login" : "Parent Login"}</Text>
+    <View style={[styles.container, { backgroundColor: bgColor, paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]}>
+      <Text style={[styles.title, { color: textColor }]}>{role === "child" ? "Child Login" : "Parent Login"}</Text>
 
       <View style={styles.roleContainer}>
         <View style={styles.roleButtons}>
           <Pressable 
-            style={[styles.roleButton, role === "parent" && styles.roleButtonActive]}
+            style={[styles.roleButton, { borderColor: inputBorder }, role === "parent" && styles.roleButtonActive]}
             onPress={() => setRole("parent")}
           >
-            <Text style={[styles.roleButtonText, role === "parent" && styles.roleButtonTextActive]}>Parent</Text>
+            <Text style={[styles.roleButtonText, { color: subtleText }, role === "parent" && styles.roleButtonTextActive]}>Parent</Text>
           </Pressable>
           <Pressable 
-            style={[styles.roleButton, role === "child" && styles.roleButtonActive]}
+            style={[styles.roleButton, { borderColor: inputBorder }, role === "child" && styles.roleButtonActive]}
             onPress={() => setRole("child")}
           >
-            <Text style={[styles.roleButtonText, role === "child" && styles.roleButtonTextActive]}>Child</Text>
+            <Text style={[styles.roleButtonText, { color: subtleText }, role === "child" && styles.roleButtonTextActive]}>Child</Text>
           </Pressable>
         </View>
       </View>
 
       <TextInput
         placeholder="Email"
+        placeholderTextColor={placeholderColor}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
         keyboardType="email-address"
-        style={styles.input}
+        style={[styles.input, { backgroundColor: inputBg, borderColor: inputBorder, color: textColor }]}
       />
       <TextInput
         placeholder="Password"
+        placeholderTextColor={placeholderColor}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
-        style={styles.input}
+        style={[styles.input, { backgroundColor: inputBg, borderColor: inputBorder, color: textColor }]}
       />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -96,9 +109,9 @@ export default function Login() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: "center", padding: 20, backgroundColor: "#fff" },
+  container: { flex: 1, justifyContent: "center", padding: 20 },
   title: { fontSize: 24, marginBottom: 20, fontWeight: "bold", textAlign: "center" },
-  input: { borderWidth: 1, borderColor: "#ccc", padding: 12, marginBottom: 12, borderRadius: 8 },
+  input: { borderWidth: 1, padding: 12, marginBottom: 12, borderRadius: 8, fontSize: 16 },
   error: { color: "red", marginBottom: 10, textAlign: "center" },
   button: { backgroundColor: "#3366FF", padding: 14, borderRadius: 8, alignItems: "center" },
   buttonText: { color: "#fff", fontWeight: "bold", fontSize: 16 },
@@ -106,8 +119,8 @@ const styles = StyleSheet.create({
   linkText: { color: "#3366FF", fontSize: 14 },
   roleContainer: { marginBottom: 20 },
   roleButtons: { flexDirection: "row", gap: 10 },
-  roleButton: { flex: 1, padding: 12, borderWidth: 1, borderColor: "#ccc", borderRadius: 8, alignItems: "center" },
+  roleButton: { flex: 1, padding: 12, borderWidth: 1, borderRadius: 8, alignItems: "center" },
   roleButtonActive: { backgroundColor: "#3366FF", borderColor: "#3366FF" },
-  roleButtonText: { color: "#333", fontWeight: "bold" },
+  roleButtonText: { fontWeight: "bold" },
   roleButtonTextActive: { color: "#fff" },
 });

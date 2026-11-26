@@ -5,9 +5,19 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/d5ef4a11-48c8-4591-bcd9-f232028a8519"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "buildNumber": "1"
     },
     "android": {
       "versionCode": 2,
@@ -29,6 +39,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-updates",
       "expo-notifications",
       [
         "expo-splash-screen",
