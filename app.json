@@ -12,9 +12,7 @@
       "fallbackToCacheTimeout": 0,
       "url": "https://u.expo.dev/d5ef4a11-48c8-4591-bcd9-f232028a8519"
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0",
     "ios": {
       "supportsTablet": true,
       "buildNumber": "1"
