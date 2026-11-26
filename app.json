@@ -21,7 +21,7 @@
       "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#F4F5F8"
       },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
