@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Stack } from "expo-router";
 import { AuthProvider } from "../context/AuthContext";
 import { LogBox } from "react-native";
+import { BACKEND_URL } from "../services/api";
 
 LogBox.ignoreLogs([
   "expo-notifications: Android Push notifications",
@@ -11,6 +13,11 @@ LogBox.ignoreLogs([
 ]);
 
 export default function RootLayout() {
+  useEffect(() => {
+    // Pre-warm cloud backend in background in case free-tier instance slept
+    fetch(`${BACKEND_URL}/health`).catch(() => {});
+  }, []);
+
   return (
     <AuthProvider>
       <Stack screenOptions={{ headerShown: false }}>

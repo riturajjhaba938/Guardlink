@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View, TextInput, Text, Pressable, ActivityIndicator, StyleSheet, ScrollView, useColorScheme } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import api from "../../services/api";
+import api, { getApiErrorMessage } from "../../services/api";
 import { router } from "expo-router";
 
 export default function Register() {
@@ -36,14 +36,7 @@ export default function Register() {
       router.replace("/(auth)/login");
     } catch (err) {
       console.error("Registration Error:", err.message, err.response?.data);
-      const serverMsg = err.response?.data?.error || err.response?.data?.message;
-      if (serverMsg) {
-        setError(serverMsg);
-      } else if (err.message === "Network Error" || !err.response) {
-        setError(`Network error: Unable to reach server. Make sure your phone is on the same Wi-Fi network as your PC.`);
-      } else {
-        setError(err.message || "Registration failed");
-      }
+      setError(getApiErrorMessage(err, "Registration failed"));
     } finally {
       setLoading(false);
     }

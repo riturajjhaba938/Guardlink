@@ -14,6 +14,7 @@ const usersRoutes = require("./routes/users");
 const emergencyRoutes = require("./routes/emergency");
 
 const app = express();
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -58,6 +59,17 @@ io.on("connection", (socket) => {
     console.log(`[Socket] Client disconnected: ${socket.id}`);
   });
 });
+
+// Health check endpoints for Render & keep-alive monitors
+const healthHandler = (req, res) => {
+  res.json({
+    status: "ok",
+    service: "GuardianLink API",
+    database: mongoose.connection.readyState === 1 ? "connected" : "connecting",
+  });
+};
+app.get("/", healthHandler);
+app.get("/health", healthHandler);
 
 // Routes
 app.use("/api/auth", authRoutes);
