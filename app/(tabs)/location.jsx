@@ -13,9 +13,7 @@ import {
 import { WebView } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
 import io from "socket.io-client";
-import api from "../../services/api";
-
-const SOCKET_URL = "http://192.168.1.165:5000";
+import api, { SOCKET_URL } from "../../services/api";
 
 export default function LocationScreen() {
   const [childName, setChildName] = useState("Child");

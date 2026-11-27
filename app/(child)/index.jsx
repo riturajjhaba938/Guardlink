@@ -4,10 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Location from "expo-location";
 import * as Contacts from "expo-contacts";
 import io from "socket.io-client";
-import api from "../../services/api";
+import api, { SOCKET_URL } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-
-const SOCKET_URL = "http://192.168.1.165:5000";
 
 export default function ChildDashboard() {
   const insets = useSafeAreaInsets();
