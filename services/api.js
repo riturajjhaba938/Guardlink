@@ -1,9 +1,9 @@
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
 
-// Use public cloud URL if set via EXPO_PUBLIC_API_URL, else fallback to current LAN IP
+// Use public cloud URL if set via EXPO_PUBLIC_API_URL, else fallback to live Render backend
 export const BACKEND_URL = (
-  process.env.EXPO_PUBLIC_API_URL || "http://192.168.1.206:5000"
+  process.env.EXPO_PUBLIC_API_URL || "https://guardlink-8fvy.onrender.com"
 ).replace(/\/+$/, "");
 
 export const API_URL = `${BACKEND_URL}/api`;
