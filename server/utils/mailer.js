@@ -1,21 +1,37 @@
 const nodemailer = require("nodemailer");
 
-function isSmtpConfigured() {
+function getEmailProvider() {
+  if (process.env.EMAIL_WEBHOOK_URL) return "webhook";
+  if (process.env.BREVO_API_KEY) return "brevo";
+  if (process.env.RESEND_API_KEY) return "resend";
+
   const user = process.env.SMTP_USER || process.env.EMAIL_USER;
   const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
   const host = process.env.SMTP_HOST;
   const service = process.env.SMTP_SERVICE;
-  return Boolean(user && pass && (host || service));
+  if (user && pass && (host || service)) return "smtp";
+
+  return null;
+}
+
+function isSmtpConfigured() {
+  return Boolean(getEmailProvider());
 }
 
 function createTransporter() {
   const user = process.env.SMTP_USER || process.env.EMAIL_USER;
   const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+  const timeouts = {
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  };
 
   if (process.env.SMTP_SERVICE) {
     return nodemailer.createTransport({
       service: process.env.SMTP_SERVICE,
       auth: { user, pass },
+      ...timeouts,
     });
   }
 
@@ -25,12 +41,76 @@ function createTransporter() {
     port,
     secure: port === 465,
     auth: { user, pass },
+    ...timeouts,
   });
+}
+
+async function sendViaWebhook({ to, subject, text, html }) {
+  const headers = { "Content-Type": "application/json" };
+  if (process.env.EMAIL_WEBHOOK_SECRET) {
+    headers["x-webhook-secret"] = process.env.EMAIL_WEBHOOK_SECRET;
+  }
+
+  const res = await fetch(process.env.EMAIL_WEBHOOK_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ to, subject, text, html }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Email webhook failed (${res.status}): ${body}`);
+  }
+}
+
+async function sendViaBrevo({ to, subject, text, html }) {
+  const senderEmail = process.env.SMTP_USER || process.env.EMAIL_USER || "noreply@guardianlink.app";
+  const senderName = process.env.EMAIL_SENDER_NAME || "GuardianLink";
+
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": process.env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: senderName, email: senderEmail },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Brevo API failed (${res.status}): ${body}`);
+  }
+}
+
+async function sendViaResend({ to, subject, text, html }) {
+  const from = process.env.RESEND_FROM || "GuardianLink <onboarding@resend.dev>";
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from, to: [to], subject, text, html }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Resend API failed (${res.status}): ${body}`);
+  }
 }
 
 /**
  * Sends a 6-digit verification OTP to the child's email when a parent tries to connect.
- * Falls back to logging the OTP on the server console when SMTP env vars are not set.
+ * Supports HTTPS email APIs (Webhook / Brevo / Resend) for hosts like Render Free Tier
+ * that block outbound SMTP ports, with Nodemailer SMTP and console fallback.
  */
 async function sendChildLinkOtpEmail({ to, childName, parentName, parentEmail, otp, expiresInMinutes = 10 }) {
   const subject = "GuardianLink: Child Connection Verification Code";
@@ -62,12 +142,29 @@ async function sendChildLinkOtpEmail({ to, childName, parentName, parentEmail, o
     </div>
   `;
 
-  if (!isSmtpConfigured()) {
+  const provider = getEmailProvider();
+
+  if (!provider) {
     console.warn(
-      `[OTP][DEV FALLBACK] SMTP not configured (set SMTP_HOST/SMTP_SERVICE, SMTP_USER, SMTP_PASS in server/.env). ` +
+      `[OTP][DEV FALLBACK] Email not configured (set EMAIL_WEBHOOK_URL, BREVO_API_KEY, RESEND_API_KEY, or SMTP_*). ` +
       `Child linking OTP for ${to}: ${otp}`
     );
     return { mode: "console" };
+  }
+
+  if (provider === "webhook") {
+    await sendViaWebhook({ to, subject, text, html });
+    return { mode: "webhook" };
+  }
+
+  if (provider === "brevo") {
+    await sendViaBrevo({ to, subject, text, html });
+    return { mode: "brevo" };
+  }
+
+  if (provider === "resend") {
+    await sendViaResend({ to, subject, text, html });
+    return { mode: "resend" };
   }
 
   const transporter = createTransporter();
@@ -83,4 +180,4 @@ async function sendChildLinkOtpEmail({ to, childName, parentName, parentEmail, o
   return { mode: "smtp" };
 }
 
-module.exports = { sendChildLinkOtpEmail, isSmtpConfigured };
+module.exports = { sendChildLinkOtpEmail, isSmtpConfigured, getEmailProvider };
