@@ -155,7 +155,7 @@ router.post("/request-otp", auth, async (req, res) => {
     } catch (mailErr) {
       await ChildLinkOtp.deleteOne({ _id: otpDoc._id });
       console.error("Send Child OTP Email Error:", mailErr);
-      return res.status(500).json({ error: "Failed to send verification OTP email. Check server SMTP settings." });
+      return res.status(500).json({ error: "Failed to send verification OTP email. Check server email configuration." });
     }
   } catch (err) {
     console.error("Request Child OTP Error:", err);

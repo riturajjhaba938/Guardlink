@@ -1,9 +1,9 @@
 const nodemailer = require("nodemailer");
 
 function getEmailProvider() {
-  if (process.env.EMAIL_WEBHOOK_URL) return "webhook";
   if (process.env.BREVO_API_KEY) return "brevo";
   if (process.env.RESEND_API_KEY) return "resend";
+  if (process.env.EMAIL_WEBHOOK_URL) return "webhook";
 
   const user = process.env.SMTP_USER || process.env.EMAIL_USER;
   const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
@@ -12,6 +12,12 @@ function getEmailProvider() {
   if (user && pass && (host || service)) return "smtp";
 
   return null;
+}
+
+function extractEmailAddress(value) {
+  if (!value) return "";
+  const match = String(value).match(/<([^>]+)>/);
+  return (match ? match[1] : String(value)).trim();
 }
 
 function isSmtpConfigured() {
@@ -64,13 +70,22 @@ async function sendViaWebhook({ to, subject, text, html }) {
 }
 
 async function sendViaBrevo({ to, subject, text, html }) {
-  const senderEmail = process.env.SMTP_USER || process.env.EMAIL_USER || "noreply@guardianlink.app";
-  const senderName = process.env.EMAIL_SENDER_NAME || "GuardianLink";
+  const apiKey = String(process.env.BREVO_API_KEY || "").trim();
+  const senderEmail =
+    extractEmailAddress(process.env.BREVO_SENDER_EMAIL) ||
+    extractEmailAddress(process.env.SMTP_USER) ||
+    extractEmailAddress(process.env.EMAIL_USER) ||
+    extractEmailAddress(process.env.SMTP_FROM);
+  const senderName = process.env.BREVO_SENDER_NAME || process.env.EMAIL_SENDER_NAME || "GuardianLink";
+
+  if (!senderEmail) {
+    throw new Error("Brevo sender email missing. Set BREVO_SENDER_EMAIL or SMTP_USER.");
+  }
 
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
-      "api-key": process.env.BREVO_API_KEY,
+      "api-key": apiKey,
       "Content-Type": "application/json",
       Accept: "application/json",
     },
