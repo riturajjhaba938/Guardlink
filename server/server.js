@@ -5,6 +5,8 @@ const cors = require("cors");
 const http = require("http");
 const { Server } = require("socket.io");
 const path = require("path");
+const jwt = require("jsonwebtoken");
+const Child = require("./models/Child");
 
 const authRoutes = require("./routes/auth");
 const childrenRoutes = require("./routes/children");
@@ -38,21 +40,71 @@ app.use((req, res, next) => {
   next();
 });
 
+// Socket.IO JWT Authentication
+io.use((socket, next) => {
+  try {
+    const authHeader = socket.handshake.headers?.authorization;
+    const bearerToken =
+      authHeader && authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : null;
+    const token = socket.handshake.auth?.token || bearerToken;
+
+    if (!token) {
+      return next(new Error("Authentication error: No token provided."));
+    }
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    socket.user = decoded;
+    return next();
+  } catch (err) {
+    return next(new Error("Authentication error: Invalid token."));
+  }
+});
+
 // Socket.IO Real-time Connection
 io.on("connection", (socket) => {
-  console.log(`[Socket] Client connected: ${socket.id}`);
+  console.log(`[Socket] Client connected: ${socket.id} (${socket.user?.role})`);
 
-  socket.on("join-child", (childId) => {
-    socket.join(`child_${childId}`);
-    console.log(`[Socket] Joined child room: child_${childId}`);
+  socket.on("join-child", async (childId) => {
+    try {
+      if (!childId) return;
+      const targetChildId = String(childId);
+
+      if (socket.user?.role === "child") {
+        if (String(socket.user.id) !== targetChildId) {
+          return;
+        }
+      } else if (socket.user?.role === "parent") {
+        const isLinked = await Child.exists({
+          parentId: socket.user.id,
+          childId: targetChildId,
+        });
+        if (!isLinked) {
+          return;
+        }
+      } else {
+        return;
+      }
+
+      socket.join(`child_${targetChildId}`);
+      console.log(`[Socket] Joined child room: child_${targetChildId}`);
+    } catch (err) {
+      console.error("[Socket] join-child error:", err.message);
+    }
   });
 
   socket.on("child-location-update", (data) => {
-    console.log("[Socket] Real-time child location update:", data);
-    io.emit("location-update", data);
-    if (data.childId) {
-      io.to(`child_${data.childId}`).emit("location-update", data);
-    }
+    if (socket.user?.role !== "child" || !data) return;
+    const childId = String(socket.user.id);
+    const payload = {
+      latitude: data.latitude,
+      longitude: data.longitude,
+      speed: data.speed || 0,
+      timestamp: data.timestamp || new Date().toISOString(),
+      childId,
+    };
+    io.to(`child_${childId}`).emit("location-update", payload);
   });
 
   socket.on("disconnect", () => {

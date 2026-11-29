@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { AuthProvider } from "../context/AuthContext";
 import { LogBox } from "react-native";
 import { BACKEND_URL } from "../services/api";
+import "../services/locationTask";
 
 LogBox.ignoreLogs([
   "expo-notifications: Android Push notifications",

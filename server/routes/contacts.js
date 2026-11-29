@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const auth = require("../middleware/auth");
 const Contact = require("../models/Contact");
+const Child = require("../models/Child");
 
 // Sync contacts (used by child app)
 router.post("/sync", auth, async (req, res) => {
@@ -24,7 +25,19 @@ router.post("/sync", auth, async (req, res) => {
 // Get contacts (used by parent app)
 router.get("/:childId", auth, async (req, res) => {
   try {
-    const contactData = await Contact.findOne({ childId: req.params.childId });
+    const targetChildId = String(req.params.childId);
+    const isSelf = String(req.user.id) === targetChildId;
+    if (!isSelf) {
+      const isLinkedParent = await Child.exists({
+        parentId: req.user.id,
+        childId: targetChildId,
+      });
+      if (!isLinkedParent) {
+        return res.status(403).json({ error: "Access denied for this child." });
+      }
+    }
+
+    const contactData = await Contact.findOne({ childId: targetChildId });
     res.json(contactData || { contacts: [] });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch contacts" });

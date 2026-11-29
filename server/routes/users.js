@@ -12,11 +12,9 @@ router.put("/profile", auth, upload.single("profilePicture"), async (req, res) =
 
     if (name) updateData.name = name;
 
-    if (req.file) {
-      // Create a URL path to the file
-      const protocol = req.protocol;
-      const host = req.get("host");
-      updateData.profilePicture = `${protocol}://${host}/uploads/${req.file.filename}`;
+    if (req.file && req.file.buffer) {
+      const mimeType = req.file.mimetype || "image/jpeg";
+      updateData.profilePicture = `data:${mimeType};base64,${req.file.buffer.toString("base64")}`;
     }
 
     const updatedUser = await User.findByIdAndUpdate(

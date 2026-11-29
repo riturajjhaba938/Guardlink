@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
+import * as SecureStore from "expo-secure-store";
 import io from "socket.io-client";
 import api, { SOCKET_URL } from "../../services/api";
 
@@ -22,6 +23,8 @@ export default function LocationScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const webViewRef = useRef(null);
+  const socketRef = useRef(null);
+  const activeChildIdRef = useRef(null);
 
   const fetchLocation = async () => {
     try {
@@ -32,9 +35,17 @@ export default function LocationScreen() {
       }
       
       const child = childrenRes.data[0];
+      const childId = child.childId?._id;
       setChildName(child.childId?.name || "Child");
 
-      const locationRes = await api.get(`/location/${child.childId._id}`);
+      if (childId) {
+        activeChildIdRef.current = String(childId);
+        if (socketRef.current?.connected) {
+          socketRef.current.emit("join-child", activeChildIdRef.current);
+        }
+      }
+
+      const locationRes = await api.get(`/location/${childId}`);
       
       if (locationRes.data.length > 0) {
         const latestLoc = locationRes.data[0];
@@ -60,32 +71,61 @@ export default function LocationScreen() {
   };
 
   useEffect(() => {
+    let isMounted = true;
     fetchLocation();
 
-    // Real-Time Socket.IO Live Listener
-    const socket = io(SOCKET_URL, { transports: ["websocket"] });
+    const connectSocket = async () => {
+      const token = await SecureStore.getItemAsync("token");
+      if (!isMounted || !token) return;
 
-    socket.on("location-update", (data) => {
-      console.log("[Socket] Real-time map update received:", data);
-      if (data && data.latitude && data.longitude) {
-        setLocation({
-          latitude: data.latitude,
-          longitude: data.longitude,
-          speed: data.speed || 0,
-          timestamp: data.timestamp || new Date().toISOString()
-        });
+      // Real-Time Socket.IO Live Listener
+      const socket = io(SOCKET_URL, {
+        transports: ["websocket", "polling"],
+        auth: { token },
+      });
+      socketRef.current = socket;
 
-        if (webViewRef.current) {
-          const speedKmh = Math.round((data.speed || 0) * 3.6);
-          webViewRef.current.injectJavaScript(
-            `if (window.updateLocation) { window.updateLocation(${data.latitude}, ${data.longitude}, ${speedKmh}); } true;`
-          );
+      socket.on("connect", () => {
+        if (activeChildIdRef.current) {
+          socket.emit("join-child", activeChildIdRef.current);
         }
-      }
-    });
+      });
+
+      socket.on("location-update", (data) => {
+        console.log("[Socket] Real-time map update received:", data);
+        if (
+          activeChildIdRef.current &&
+          data?.childId &&
+          String(data.childId) !== activeChildIdRef.current
+        ) {
+          return;
+        }
+        if (data && data.latitude && data.longitude) {
+          setLocation({
+            latitude: data.latitude,
+            longitude: data.longitude,
+            speed: data.speed || 0,
+            timestamp: data.timestamp || new Date().toISOString()
+          });
+
+          if (webViewRef.current) {
+            const speedKmh = Math.round((data.speed || 0) * 3.6);
+            webViewRef.current.injectJavaScript(
+              `if (window.updateLocation) { window.updateLocation(${data.latitude}, ${data.longitude}, ${speedKmh}); } true;`
+            );
+          }
+        }
+      });
+    };
+
+    connectSocket();
 
     return () => {
-      socket.disconnect();
+      isMounted = false;
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
     };
   }, []);
 

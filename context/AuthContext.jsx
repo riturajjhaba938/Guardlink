@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import { router } from "expo-router";
+import { stopBackgroundLocation } from "../services/locationTask";
 
 // Context type definition (using simple state)
 export const AuthContext = createContext({
@@ -49,6 +50,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    await stopBackgroundLocation();
     await SecureStore.deleteItemAsync("token");
     await SecureStore.deleteItemAsync("user");
     setUser(null);

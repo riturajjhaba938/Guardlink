@@ -3,8 +3,10 @@ import { View, Text, StyleSheet, Pressable, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Location from "expo-location";
 import * as Contacts from "expo-contacts";
+import * as SecureStore from "expo-secure-store";
 import io from "socket.io-client";
 import api, { SOCKET_URL } from "../../services/api";
+import { startBackgroundLocation } from "../../services/locationTask";
 import { useAuth } from "../../context/AuthContext";
 
 export default function ChildDashboard() {
@@ -22,8 +24,16 @@ export default function ChildDashboard() {
     let isMounted = true;
     let locationSubscription;
 
-    // Connect Socket.IO
-    socketRef.current = io(SOCKET_URL, { transports: ["websocket"] });
+    const initSocket = async () => {
+      const token = await SecureStore.getItemAsync("token");
+      if (!isMounted || !token) return;
+      socketRef.current = io(SOCKET_URL, {
+        transports: ["websocket", "polling"],
+        auth: { token },
+      });
+    };
+
+    initSocket();
 
     const startTracking = async () => {
       // 1. Contacts Permission & Sync
@@ -45,6 +55,9 @@ export default function ChildDashboard() {
       if (!isMounted || locationStatus !== "granted") {
         return;
       }
+
+      // 3. Background Location Updates (continues when app is minimized/screen locked)
+      await startBackgroundLocation();
 
       const sub = await Location.watchPositionAsync(
         { 

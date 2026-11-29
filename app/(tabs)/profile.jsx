@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View, Text, Pressable, Image, StyleSheet, ActivityIndicator, Alert } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useAuth } from "../../context/AuthContext";
@@ -9,13 +9,19 @@ export default function ProfileScreen() {
   const [image, setImage] = useState(user?.profilePicture || null);
   const [uploading, setUploading] = useState(false);
 
+  useEffect(() => {
+    if (user?.profilePicture) {
+      setImage(user.profilePicture);
+    }
+  }, [user?.profilePicture]);
+
   const pickImage = async () => {
     // No permissions request is necessary for launching the image library
     let result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 1,
+      quality: 0.5,
     });
 
     if (!result.canceled) {
