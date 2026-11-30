@@ -7,6 +7,7 @@ const { Server } = require("socket.io");
 const path = require("path");
 const jwt = require("jsonwebtoken");
 const Child = require("./models/Child");
+const { getEmailProvider } = require("./utils/mailer");
 
 const authRoutes = require("./routes/auth");
 const childrenRoutes = require("./routes/children");
@@ -118,6 +119,7 @@ const healthHandler = (req, res) => {
     status: "ok",
     service: "GuardianLink API",
     database: mongoose.connection.readyState === 1 ? "connected" : "connecting",
+    emailProvider: getEmailProvider() || "none",
   });
 };
 app.get("/", healthHandler);

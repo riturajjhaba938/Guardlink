@@ -155,7 +155,9 @@ router.post("/request-otp", auth, async (req, res) => {
     } catch (mailErr) {
       await ChildLinkOtp.deleteOne({ _id: otpDoc._id });
       console.error("Send Child OTP Email Error:", mailErr);
-      return res.status(500).json({ error: "Failed to send verification OTP email. Check server email configuration." });
+      const rawMsg = String(mailErr?.message || "Unknown email error").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      const shortMsg = rawMsg.length > 180 ? `${rawMsg.slice(0, 180)}...` : rawMsg;
+      return res.status(500).json({ error: `Failed to send verification OTP email: ${shortMsg}` });
     }
   } catch (err) {
     console.error("Request Child OTP Error:", err);
