@@ -1,49 +1,89 @@
-import { useEffect, useState } from "react";
-import { View, TextInput, FlatList, Text, ActivityIndicator, StyleSheet, RefreshControl } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { View, TextInput, FlatList, Text, ActivityIndicator, StyleSheet, RefreshControl, Pressable, ScrollView } from "react-native";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import api from "../../services/api";
 
 export default function ContactsScreen() {
+  const { childId: paramChildId } = useLocalSearchParams();
+  const [children, setChildren] = useState([]);
+  const [selectedChildId, setSelectedChildId] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const activeChildIdRef = useRef(null);
 
-  const fetchContacts = async () => {
+  const getChildUserId = (child) =>
+    child?.childUserId || (child?.childId?._id ? String(child.childId._id) : null);
+
+  const fetchContacts = useCallback(async (overrideChildId = null) => {
     try {
       const childrenRes = await api.get("/children");
-      if (childrenRes.data.length === 0) {
+      const list = Array.isArray(childrenRes.data) ? childrenRes.data : [];
+      setChildren(list);
+
+      if (list.length === 0) {
+        activeChildIdRef.current = null;
+        setSelectedChildId(null);
+        setContacts([]);
         setErrorMsg("No children linked to your account.");
-        setLoading(false);
-        setRefreshing(false);
         return;
       }
-      
-      const childId = childrenRes.data[0]?.childId?._id;
+
+      const requestedId = overrideChildId
+        ? String(overrideChildId)
+        : paramChildId
+          ? String(paramChildId)
+          : activeChildIdRef.current;
+
+      const matchedChild = requestedId
+        ? list.find(
+            (c) =>
+              getChildUserId(c) === requestedId ||
+              String(c._id) === requestedId
+          )
+        : null;
+
+      const child = matchedChild || list[0];
+      const childId = getChildUserId(child);
       if (!childId) {
+        activeChildIdRef.current = null;
+        setSelectedChildId(null);
+        setContacts([]);
         setErrorMsg("Child account data unavailable.");
-        setLoading(false);
-        setRefreshing(false);
         return;
       }
+
+      activeChildIdRef.current = childId;
+      setSelectedChildId(childId);
+
       const contactRes = await api.get(`/contacts/${childId}`);
-      
       setContacts(contactRes.data.contacts || []);
+      setErrorMsg("");
     } catch (err) {
       setErrorMsg("Failed to fetch contact data.");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [paramChildId]);
 
-  useEffect(() => {
-    fetchContacts();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      fetchContacts(paramChildId ? String(paramChildId) : null);
+    }, [fetchContacts, paramChildId])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchContacts();
+    fetchContacts(selectedChildId);
+  };
+
+  const handleSelectChild = (childId) => {
+    if (!childId || childId === selectedChildId) return;
+    setLoading(true);
+    fetchContacts(childId);
   };
 
   const filtered = contacts.filter((c) =>
@@ -51,10 +91,43 @@ export default function ContactsScreen() {
   );
 
   if (loading) return <ActivityIndicator style={styles.loader} size="large" />;
-  if (errorMsg) return <Text style={styles.error}>{errorMsg}</Text>;
+  if (errorMsg) {
+    return (
+      <ScrollView
+        contentContainerStyle={styles.errorContainer}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
+        <Text style={styles.error}>{errorMsg}</Text>
+      </ScrollView>
+    );
+  }
 
   return (
     <View style={styles.container}>
+      {children.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.childSelectorScroll}
+          contentContainerStyle={styles.childSelectorRow}
+        >
+          {children.map((item) => {
+            const id = getChildUserId(item);
+            const isSelected = id === selectedChildId;
+            return (
+              <Pressable
+                key={item._id}
+                onPress={() => handleSelectChild(id)}
+                style={[styles.childPill, isSelected && styles.childPillActive]}
+              >
+                <Text style={[styles.childPillText, isSelected && styles.childPillTextActive]}>
+                  {item.childId?.name || item.childId?.email || "Child"}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
       <TextInput
         placeholder="Search contacts..."
         value={search}
@@ -63,7 +136,7 @@ export default function ContactsScreen() {
       />
       <FlatList
         data={filtered}
-        keyExtractor={(item) => item.id || Math.random().toString()}
+        keyExtractor={(item, index) => item._id || item.id || `${item.name || "contact"}-${index}`}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListEmptyComponent={<Text style={styles.empty}>No contacts found</Text>}
         renderItem={({ item }) => (
@@ -82,7 +155,21 @@ export default function ContactsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16, backgroundColor: "#fff" },
   loader: { marginTop: 50 },
+  errorContainer: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 20, backgroundColor: "#fff" },
   error: { padding: 20, color: "red", textAlign: "center" },
+  childSelectorScroll: { flexGrow: 0, marginBottom: 12 },
+  childSelectorRow: { gap: 8 },
+  childPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#f1f5f9",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  childPillActive: { backgroundColor: "#3366FF", borderColor: "#3366FF" },
+  childPillText: { fontSize: 13, fontWeight: "600", color: "#334155" },
+  childPillTextActive: { color: "#fff" },
   searchInput: { borderWidth: 1, borderColor: "#ddd", padding: 12, borderRadius: 8, marginBottom: 12 },
   empty: { textAlign: "center", marginTop: 20, color: "#666" },
   contactItem: { paddingVertical: 12, borderBottomWidth: 1, borderColor: "#eee" },

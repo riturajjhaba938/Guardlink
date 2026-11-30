@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { 
   View, 
   Text, 
@@ -12,11 +12,15 @@ import {
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import io from "socket.io-client";
 import api, { SOCKET_URL } from "../../services/api";
 
 export default function LocationScreen() {
+  const { childId: paramChildId } = useLocalSearchParams();
+  const [children, setChildren] = useState([]);
+  const [selectedChildId, setSelectedChildId] = useState(null);
   const [childName, setChildName] = useState("Child");
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,27 +30,53 @@ export default function LocationScreen() {
   const socketRef = useRef(null);
   const activeChildIdRef = useRef(null);
 
-  const fetchLocation = async () => {
+  const getChildUserId = (child) =>
+    child?.childUserId || (child?.childId?._id ? String(child.childId._id) : null);
+
+  const fetchLocation = useCallback(async (overrideChildId = null) => {
     try {
       const childrenRes = await api.get("/children");
-      if (childrenRes.data.length === 0) {
+      const list = Array.isArray(childrenRes.data) ? childrenRes.data : [];
+      setChildren(list);
+
+      if (list.length === 0) {
+        activeChildIdRef.current = null;
+        setSelectedChildId(null);
+        setLocation(null);
         setErrorMsg("No children linked to your account.");
         return;
       }
-      
-      const child = childrenRes.data[0];
-      const childId = child?.childId?._id;
+
+      const requestedId = overrideChildId
+        ? String(overrideChildId)
+        : paramChildId
+          ? String(paramChildId)
+          : activeChildIdRef.current;
+
+      const matchedChild = requestedId
+        ? list.find(
+            (c) =>
+              getChildUserId(c) === requestedId ||
+              String(c._id) === requestedId
+          )
+        : null;
+
+      const child = matchedChild || list[0];
+      const childId = getChildUserId(child);
       if (!childId) {
+        activeChildIdRef.current = null;
+        setSelectedChildId(null);
+        setLocation(null);
         setErrorMsg("Child account data unavailable.");
         return;
       }
+
+      setSelectedChildId(childId);
       setChildName(child.childId?.name || "Child");
 
-      if (childId) {
-        activeChildIdRef.current = String(childId);
-        if (socketRef.current?.connected) {
-          socketRef.current.emit("join-child", activeChildIdRef.current);
-        }
+      activeChildIdRef.current = childId;
+      if (socketRef.current?.connected) {
+        socketRef.current.emit("join-child", childId);
       }
 
       const locationRes = await api.get(`/location/${childId}`);
@@ -63,6 +93,7 @@ export default function LocationScreen() {
           );
         }
       } else {
+        setLocation(null);
         setErrorMsg("No location data available for the child.");
       }
     } catch (err) {
@@ -72,11 +103,16 @@ export default function LocationScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [paramChildId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchLocation(paramChildId ? String(paramChildId) : null);
+    }, [fetchLocation, paramChildId])
+  );
 
   useEffect(() => {
     let isMounted = true;
-    fetchLocation();
 
     const connectSocket = async () => {
       const token = await SecureStore.getItemAsync("token");
@@ -105,6 +141,7 @@ export default function LocationScreen() {
           return;
         }
         if (data && data.latitude && data.longitude) {
+          setErrorMsg("");
           setLocation({
             latitude: data.latitude,
             longitude: data.longitude,
@@ -135,7 +172,13 @@ export default function LocationScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchLocation();
+    fetchLocation(selectedChildId);
+  };
+
+  const handleSelectChild = (childId) => {
+    if (!childId || childId === selectedChildId) return;
+    setLoading(true);
+    fetchLocation(childId);
   };
 
   const openGoogleMaps = () => {
@@ -227,14 +270,15 @@ export default function LocationScreen() {
           iconAnchor: [13, 13]
         });
 
+        var safeChildName = ${JSON.stringify(childName)};
         var marker = L.marker([${location.latitude}, ${location.longitude}], { icon: customIcon }).addTo(map);
-        marker.bindPopup('<b>${childName}</b><br>Speed: ${speedKmh} km/h').openPopup();
+        marker.bindPopup('<b>' + safeChildName + '</b><br>Speed: ${speedKmh} km/h').openPopup();
 
         window.updateLocation = function(lat, lng, speed) {
           var newLatLng = new L.LatLng(lat, lng);
           marker.setLatLng(newLatLng);
           map.panTo(newLatLng);
-          marker.getPopup().setContent('<b>${childName}</b><br>Speed: ' + speed + ' km/h');
+          marker.getPopup().setContent('<b>' + safeChildName + '</b><br>Speed: ' + speed + ' km/h');
         };
       </script>
     </body>
@@ -246,6 +290,29 @@ export default function LocationScreen() {
       contentContainerStyle={styles.scrollContainer}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
+      {children.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.childSelectorRow}
+        >
+          {children.map((item) => {
+            const id = getChildUserId(item);
+            const isSelected = id === selectedChildId;
+            return (
+              <Pressable
+                key={item._id}
+                onPress={() => handleSelectChild(id)}
+                style={[styles.childPill, isSelected && styles.childPillActive]}
+              >
+                <Text style={[styles.childPillText, isSelected && styles.childPillTextActive]}>
+                  {item.childId?.name || item.childId?.email || "Child"}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
       {errorMsg ? (
         <View style={styles.errorCard}>
           <Ionicons name="warning-outline" size={48} color="#FF3B30" />
@@ -285,6 +352,7 @@ export default function LocationScreen() {
           {/* Interactive Live Map View */}
           <View style={styles.mapContainer}>
             <WebView
+              key={selectedChildId || "map"}
               ref={webViewRef}
               originWhitelist={['*']}
               source={{ html: mapHtml }}
@@ -312,6 +380,18 @@ const styles = StyleSheet.create({
   loadingText: { marginTop: 12, color: "#666", fontSize: 16 },
   errorCard: { backgroundColor: "#fff", padding: 30, borderRadius: 16, alignItems: "center", margin: 20, elevation: 2 },
   errorText: { color: "#FF3B30", fontSize: 16, marginTop: 10, textAlign: "center" },
+  childSelectorRow: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 8 },
+  childPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  childPillActive: { backgroundColor: "#3366FF", borderColor: "#3366FF" },
+  childPillText: { fontSize: 13, fontWeight: "600", color: "#334155" },
+  childPillTextActive: { color: "#fff" },
   
   infoCard: {
     backgroundColor: "#ffffff",

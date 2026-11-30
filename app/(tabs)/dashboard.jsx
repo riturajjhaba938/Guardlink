@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   useColorScheme,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import api from "../../services/api";
 
 export default function Dashboard() {
@@ -40,7 +40,7 @@ export default function Dashboard() {
   const [otpError, setOtpError] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  const fetchChildren = async () => {
+  const fetchChildren = useCallback(async () => {
     try {
       const response = await api.get("/children");
       setChildren(response.data);
@@ -50,11 +50,13 @@ export default function Dashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    fetchChildren();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchChildren();
+    }, [fetchChildren])
+  );
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -272,7 +274,12 @@ export default function Dashboard() {
               {/* Location Data */}
               <Pressable
                 style={[styles.dataRow, { borderColor: isDark ? "#333" : "#f0f0f0" }]}
-                onPress={() => router.push("/(tabs)/location")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(tabs)/location",
+                    params: { childId: item.childUserId || item.childId?._id },
+                  })
+                }
               >
                 <View style={styles.dataIcon}>
                   <Ionicons name="location" size={20} color={loc ? "#34C759" : "#ccc"} />
@@ -302,7 +309,12 @@ export default function Dashboard() {
               {/* Contacts Data */}
               <Pressable
                 style={[styles.dataRow, { borderColor: isDark ? "#333" : "#f0f0f0", borderBottomWidth: 0 }]}
-                onPress={() => router.push("/(tabs)/contacts")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(tabs)/contacts",
+                    params: { childId: item.childUserId || item.childId?._id },
+                  })
+                }
               >
                 <View style={styles.dataIcon}>
                   <Ionicons name="people" size={20} color={contactsCount > 0 ? "#3366FF" : "#ccc"} />
