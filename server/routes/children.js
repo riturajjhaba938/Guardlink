@@ -6,6 +6,8 @@ const auth = require("../middleware/auth");
 const User = require("../models/User");
 const Child = require("../models/Child");
 const ChildLinkOtp = require("../models/ChildLinkOtp");
+const Location = require("../models/Location");
+const Contact = require("../models/Contact");
 const { sendChildLinkOtpEmail } = require("../utils/mailer");
 
 const OTP_EXPIRY_MINUTES = 10;
@@ -78,13 +80,19 @@ async function verifyOtpAndConnect({ parentId, childEmail, otp }) {
   }
 
   await ChildLinkOtp.deleteOne({ _id: otpRecord._id });
-  const newChild = await Child.create({ parentId, childId: childUser._id });
+
+  // Guard against two links created by concurrent verify calls.
+  const newChild = await Child.findOneAndUpdate(
+    { parentId, childId: childUser._id },
+    { $setOnInsert: { parentId, childId: childUser._id } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
   const populatedChild = await Child.findById(newChild._id).populate("childId", "name email");
 
   return { status: 201, body: populatedChild };
 }
 
-// Get all children for a parent
+// Get all children for a parent (with latest location + contacts summary)
 router.get("/", auth, async (req, res) => {
   try {
     if (req.user.role !== "parent") {
@@ -92,7 +100,41 @@ router.get("/", auth, async (req, res) => {
     }
 
     const childrenRecords = await Child.find({ parentId: req.user.id }).populate("childId", "name email");
-    res.json(childrenRecords);
+
+    // Enrich each child with their latest location and contacts count
+    const enriched = await Promise.all(
+      childrenRecords.map(async (record) => {
+        const childObj = record.toObject();
+        const childId = record.childId?._id;
+
+        // Expose the plain child USER id in addition to the populated childId
+        // object, so clients never have to guess which id to send back to
+        // /api/location/:childId and /api/contacts/:childId.
+        childObj.childUserId = childId ? String(childId) : null;
+        childObj.linkId = String(record._id);
+
+        if (!childId) return childObj;
+
+        try {
+          const [lastLocation, contactDoc] = await Promise.all([
+            Location.findOne({ childId }).sort({ timestamp: -1 }).lean(),
+            Contact.findOne({ childId }).lean(),
+          ]);
+
+          childObj.lastLocation = lastLocation || null;
+          childObj.contactsCount = contactDoc?.contacts?.length || 0;
+          childObj.contactsLastSynced = contactDoc?.lastSynced || null;
+        } catch (enrichErr) {
+          console.error("Enrich child data error:", enrichErr.message);
+          childObj.lastLocation = null;
+          childObj.contactsCount = 0;
+          childObj.contactsLastSynced = null;
+        }
+        return childObj;
+      })
+    );
+
+    res.json(enriched);
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch children" });
   }
@@ -155,9 +197,7 @@ router.post("/request-otp", auth, async (req, res) => {
     } catch (mailErr) {
       await ChildLinkOtp.deleteOne({ _id: otpDoc._id });
       console.error("Send Child OTP Email Error:", mailErr);
-      const rawMsg = String(mailErr?.message || "Unknown email error").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      const shortMsg = rawMsg.length > 180 ? `${rawMsg.slice(0, 180)}...` : rawMsg;
-      return res.status(500).json({ error: `Failed to send verification OTP email: ${shortMsg}` });
+      return res.status(500).json({ error: "Failed to send verification OTP email. Check server email configuration." });
     }
   } catch (err) {
     console.error("Request Child OTP Error:", err);

@@ -19,7 +19,13 @@ export default function ContactsScreen() {
         return;
       }
       
-      const childId = childrenRes.data[0].childId._id;
+      const childId = childrenRes.data[0]?.childId?._id;
+      if (!childId) {
+        setErrorMsg("Child account data unavailable.");
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       const contactRes = await api.get(`/contacts/${childId}`);
       
       setContacts(contactRes.data.contacts || []);

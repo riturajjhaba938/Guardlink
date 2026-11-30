@@ -1,9 +1,9 @@
 const nodemailer = require("nodemailer");
 
 function getEmailProvider() {
+  if (process.env.EMAIL_WEBHOOK_URL) return "webhook";
   if (process.env.BREVO_API_KEY) return "brevo";
   if (process.env.RESEND_API_KEY) return "resend";
-  if (process.env.EMAIL_WEBHOOK_URL) return "webhook";
 
   const user = process.env.SMTP_USER || process.env.EMAIL_USER;
   const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
@@ -80,9 +80,6 @@ async function sendViaBrevo({ to, subject, text, html }) {
 
   if (!senderEmail) {
     throw new Error("Brevo sender email missing. Set BREVO_SENDER_EMAIL or SMTP_USER.");
-  }
-  if (apiKey.startsWith("xsmtpsib-")) {
-    throw new Error("BREVO_API_KEY must be an API key (starts with xkeysib-), not an SMTP key (xsmtpsib-).");
   }
 
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {

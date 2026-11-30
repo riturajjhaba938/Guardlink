@@ -6,7 +6,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const path = require("path");
 const jwt = require("jsonwebtoken");
-const Child = require("./models/Child");
+const { resolveChildAccess } = require("./utils/childAccess");
 const { getEmailProvider } = require("./utils/mailer");
 
 const authRoutes = require("./routes/auth");
@@ -70,26 +70,20 @@ io.on("connection", (socket) => {
   socket.on("join-child", async (childId) => {
     try {
       if (!childId) return;
-      const targetChildId = String(childId);
 
-      if (socket.user?.role === "child") {
-        if (String(socket.user.id) !== targetChildId) {
-          return;
-        }
-      } else if (socket.user?.role === "parent") {
-        const isLinked = await Child.exists({
-          parentId: socket.user.id,
-          childId: targetChildId,
-        });
-        if (!isLinked) {
-          return;
-        }
-      } else {
+      // Accepts either the Child link _id or the child USER _id, so both
+      // parent app builds join the right room.
+      const result = await resolveChildAccess(socket.user || {}, childId);
+      if (!result.ok) {
+        console.warn(`[Socket] join-child denied (${result.status}): ${result.error}`);
+        socket.emit("join-child-error", { error: result.error });
         return;
       }
 
+      const targetChildId = result.childUserId;
       socket.join(`child_${targetChildId}`);
       console.log(`[Socket] Joined child room: child_${targetChildId}`);
+      socket.emit("join-child-ok", { childId: targetChildId });
     } catch (err) {
       console.error("[Socket] join-child error:", err.message);
     }
@@ -133,7 +127,33 @@ app.use("/api/contacts", contactsRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/emergency", emergencyRoutes);
 
+// JSON 404 for unknown API routes
+app.use((req, res, next) => {
+  if (req.path.startsWith("/api/")) {
+    return res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
+  }
+  return next();
+});
+
+// Central error handler so multer/validation errors return JSON, not HTML
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error("Unhandled error:", err);
+  if (res.headersSent) return;
+  const status = err.status || err.statusCode || 500;
+  const message =
+    err.code === "LIMIT_FILE_SIZE"
+      ? "Image is too large (max 2MB)."
+      : err.message || "Internal server error";
+  res.status(status).json({ error: message });
+});
+
 // Connect to MongoDB
+if (!process.env.MONGO_URI) {
+  console.error("FATAL: MONGO_URI is not set. The API cannot run without a database.");
+  process.exit(1);
+}
+
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => console.log("MongoDB connected successfully"))

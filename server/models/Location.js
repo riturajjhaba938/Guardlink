@@ -8,4 +8,7 @@ const locationSchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now }
 });
 
+// Every location read sorts by timestamp for one child.
+locationSchema.index({ childId: 1, timestamp: -1 });
+
 module.exports = mongoose.model("Location", locationSchema);

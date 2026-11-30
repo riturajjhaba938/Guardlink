@@ -11,11 +11,14 @@ import {
   Alert,
   useColorScheme,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import api from "../../services/api";
 
 export default function Dashboard() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
+  const router = useRouter();
 
   const bgColor = isDark ? "#121212" : "#f5f5f5";
   const cardBg = isDark ? "#1e1e1e" : "#fff";
@@ -127,6 +130,18 @@ export default function Dashboard() {
     setResendCooldown(0);
   };
 
+  const formatTimeAgo = (timestamp) => {
+    if (!timestamp) return null;
+    const diff = Date.now() - new Date(timestamp).getTime();
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  };
+
   if (loading) {
     return (
       <View style={[styles.container, { backgroundColor: bgColor }]}>
@@ -225,12 +240,96 @@ export default function Dashboard() {
         keyExtractor={(item) => item._id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListEmptyComponent={<Text style={[styles.empty, { color: subtleText }]}>No children linked yet.</Text>}
-        renderItem={({ item }) => (
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <Text style={[styles.name, { color: textColor }]}>{item.childId?.name || "Unknown"}</Text>
-            <Text style={[styles.email, { color: subtleText }]}>{item.childId?.email || "No email"}</Text>
-          </View>
-        )}
+        renderItem={({ item }) => {
+          const loc = item.lastLocation;
+          const contactsCount = item.contactsCount || 0;
+          const locTime = formatTimeAgo(loc?.timestamp);
+          const syncTime = formatTimeAgo(item.contactsLastSynced);
+          const speedKmh = loc?.speed ? Math.round(loc.speed * 3.6) : 0;
+
+          return (
+            <View style={[styles.card, { backgroundColor: cardBg }]}>
+              {/* Child Info Header */}
+              <View style={styles.cardHeader}>
+                <View style={styles.childInfo}>
+                  <Ionicons name="person-circle" size={40} color="#3366FF" />
+                  <View style={styles.childTextBlock}>
+                    <Text style={[styles.name, { color: textColor }]}>
+                      {item.childId?.name || "Unknown"}
+                    </Text>
+                    <Text style={[styles.email, { color: subtleText }]}>
+                      {item.childId?.email || "No email"}
+                    </Text>
+                  </View>
+                </View>
+                {loc && (
+                  <View style={[styles.statusDot, styles.statusOnline]}>
+                    <Text style={styles.statusDotText}>●</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Location Data */}
+              <Pressable
+                style={[styles.dataRow, { borderColor: isDark ? "#333" : "#f0f0f0" }]}
+                onPress={() => router.push("/(tabs)/location")}
+              >
+                <View style={styles.dataIcon}>
+                  <Ionicons name="location" size={20} color={loc ? "#34C759" : "#ccc"} />
+                </View>
+                {loc ? (
+                  <View style={styles.dataContent}>
+                    <Text style={[styles.dataLabel, { color: textColor }]}>
+                      Last Location
+                      {locTime ? <Text style={{ color: subtleText, fontWeight: "400" }}> · {locTime}</Text> : null}
+                    </Text>
+                    <Text style={[styles.dataValue, { color: subtleText }]}>
+                      {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}
+                      {speedKmh > 0 ? `  •  ${speedKmh} km/h` : ""}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.dataContent}>
+                    <Text style={[styles.dataLabel, { color: subtleText }]}>No location data yet</Text>
+                    <Text style={[styles.dataHint, { color: placeholderColor }]}>
+                      Child needs to open the app to start sharing location
+                    </Text>
+                  </View>
+                )}
+                <Ionicons name="chevron-forward" size={16} color={subtleText} />
+              </Pressable>
+
+              {/* Contacts Data */}
+              <Pressable
+                style={[styles.dataRow, { borderColor: isDark ? "#333" : "#f0f0f0", borderBottomWidth: 0 }]}
+                onPress={() => router.push("/(tabs)/contacts")}
+              >
+                <View style={styles.dataIcon}>
+                  <Ionicons name="people" size={20} color={contactsCount > 0 ? "#3366FF" : "#ccc"} />
+                </View>
+                {contactsCount > 0 ? (
+                  <View style={styles.dataContent}>
+                    <Text style={[styles.dataLabel, { color: textColor }]}>
+                      {contactsCount} Contact{contactsCount !== 1 ? "s" : ""} Synced
+                      {syncTime ? <Text style={{ color: subtleText, fontWeight: "400" }}> · {syncTime}</Text> : null}
+                    </Text>
+                    <Text style={[styles.dataValue, { color: subtleText }]}>
+                      Tap to view all contacts
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.dataContent}>
+                    <Text style={[styles.dataLabel, { color: subtleText }]}>No contacts synced yet</Text>
+                    <Text style={[styles.dataHint, { color: placeholderColor }]}>
+                      Child needs to open the app and grant contacts permission
+                    </Text>
+                  </View>
+                )}
+                <Ionicons name="chevron-forward" size={16} color={subtleText} />
+              </Pressable>
+            </View>
+          );
+        }}
       />
     </View>
   );
@@ -240,9 +339,43 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
   loader: { marginTop: 50 },
   empty: { textAlign: "center", marginTop: 20 },
-  card: { padding: 16, borderRadius: 8, marginBottom: 12, elevation: 2 },
+  card: {
+    borderRadius: 14,
+    marginBottom: 16,
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    overflow: "hidden",
+  },
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 16,
+    paddingBottom: 12,
+  },
+  childInfo: { flexDirection: "row", alignItems: "center", gap: 12 },
+  childTextBlock: { flexShrink: 1 },
   name: { fontSize: 18, fontWeight: "bold" },
-  email: { marginTop: 4 },
+  email: { marginTop: 2, fontSize: 13 },
+  statusDot: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
+  statusOnline: { backgroundColor: "#E8F5E9" },
+  statusDotText: { color: "#34C759", fontSize: 10 },
+  dataRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    gap: 12,
+  },
+  dataIcon: { width: 28, alignItems: "center" },
+  dataContent: { flex: 1 },
+  dataLabel: { fontSize: 14, fontWeight: "600" },
+  dataValue: { fontSize: 12, marginTop: 2 },
+  dataHint: { fontSize: 12, marginTop: 2, fontStyle: "italic" },
   addSection: { flexDirection: "row", marginBottom: 16, gap: 10 },
   input: { flex: 1, borderWidth: 1, padding: 12, borderRadius: 8, fontSize: 15 },
   addButton: {

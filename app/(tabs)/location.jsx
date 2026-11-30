@@ -35,7 +35,11 @@ export default function LocationScreen() {
       }
       
       const child = childrenRes.data[0];
-      const childId = child.childId?._id;
+      const childId = child?.childId?._id;
+      if (!childId) {
+        setErrorMsg("Child account data unavailable.");
+        return;
+      }
       setChildName(child.childId?.name || "Child");
 
       if (childId) {
