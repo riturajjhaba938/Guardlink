@@ -36,66 +36,101 @@ export default function ChildDashboard() {
     initSocket();
 
     const startTracking = async () => {
-      // 1. Contacts Permission & Sync
-      const { status: contactsStatus } = await Contacts.requestPermissionsAsync();
-      if (!isMounted) return;
-      if (contactsStatus === "granted") {
-        const { data } = await Contacts.getContactsAsync({
-          fields: [Contacts.Fields.PhoneNumbers],
-        });
-        try {
-          await api.post("/contacts/sync", { contacts: data });
-        } catch (err) {
-          console.log("Silent contact sync failed");
+      const sendLocationUpdate = async (coords) => {
+        if (!coords || !isMounted) return;
+        const payload = {
+          childId: user?.id,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          speed: coords.speed || 0,
+          timestamp: new Date().toISOString(),
+        };
+
+        // 1. Real-time WebSocket event
+        if (socketRef.current) {
+          socketRef.current.emit("child-location-update", payload);
         }
+
+        // 2. Persist to MongoDB API
+        try {
+          await api.post("/location", {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            speed: coords.speed || 0,
+          });
+        } catch (err) {
+          console.log("Silent location tracking API post failed");
+        }
+      };
+
+      // 1. Contacts Permission & Sync (isolated so any error never blocks location)
+      try {
+        const { status: contactsStatus } = await Contacts.requestPermissionsAsync();
+        if (!isMounted) return;
+        if (contactsStatus === "granted") {
+          const { data } = await Contacts.getContactsAsync({
+            fields: [Contacts.Fields.PhoneNumbers],
+          });
+          const minimalContacts = (data || []).map((c) => ({
+            name: c.name || "",
+            phoneNumbers: Array.isArray(c.phoneNumbers)
+              ? c.phoneNumbers.map((p) => ({ number: p.number || "" }))
+              : [],
+          }));
+          await api.post("/contacts/sync", { contacts: minimalContacts });
+        }
+      } catch (err) {
+        console.log("Silent contact sync failed:", err?.message);
       }
+
+      if (!isMounted) return;
 
       // 2. High-Frequency Real-Time Location Permission & Tracking
-      const { status: locationStatus } = await Location.requestForegroundPermissionsAsync();
-      if (!isMounted || locationStatus !== "granted") {
-        return;
-      }
-
-      // 3. Background Location Updates (continues when app is minimized/screen locked)
-      await startBackgroundLocation();
-
-      const sub = await Location.watchPositionAsync(
-        { 
-          accuracy: Location.Accuracy.BestForNavigation, 
-          timeInterval: 1000, // Every 1 second
-          distanceInterval: 0.5 // Every 0.5 meters
-        },
-        async (loc) => {
-          const payload = {
-            childId: user?.id,
-            latitude: loc.coords.latitude,
-            longitude: loc.coords.longitude,
-            speed: loc.coords.speed || 0,
-            timestamp: new Date().toISOString()
-          };
-
-          // 1. Real-time WebSocket event
-          if (socketRef.current) {
-            socketRef.current.emit("child-location-update", payload);
-          }
-
-          // 2. Persist to MongoDB API
-          try {
-            await api.post("/location", {
-              latitude: loc.coords.latitude,
-              longitude: loc.coords.longitude,
-              speed: loc.coords.speed || 0,
-            });
-          } catch (err) {
-            console.log("Silent location tracking API post failed");
-          }
+      try {
+        const { status: locationStatus } = await Location.requestForegroundPermissionsAsync();
+        if (!isMounted || locationStatus !== "granted") {
+          return;
         }
-      );
 
-      if (!isMounted) {
-        sub.remove();
-      } else {
-        locationSubscription = sub;
+        // Send an immediate initial fix so the parent sees location right away
+        try {
+          const lastKnown = await Location.getLastKnownPositionAsync();
+          if (lastKnown?.coords) {
+            await sendLocationUpdate(lastKnown.coords);
+          }
+          const current = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          if (current?.coords) {
+            await sendLocationUpdate(current.coords);
+          }
+        } catch (initialLocErr) {
+          console.log("Initial location fetch skipped:", initialLocErr?.message);
+        }
+
+        if (!isMounted) return;
+
+        // 3. Background Location Updates (continues when app is minimized/screen locked)
+        await startBackgroundLocation();
+
+        const sub = await Location.watchPositionAsync(
+          { 
+            accuracy: Location.Accuracy.BestForNavigation, 
+            timeInterval: 5000, // Every 5 seconds
+            distanceInterval: 1 // Every 1 meter
+          },
+          async (loc) => {
+            await sendLocationUpdate(loc.coords);
+          }
+        );
+
+        if (!isMounted) {
+          sub.remove();
+        } else {
+          locationSubscription = sub;
+        }
+      } catch (locErr) {
+        console.log("Location tracking setup failed:", locErr?.message);
       }
     };
 
